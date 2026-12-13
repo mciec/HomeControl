@@ -23,9 +23,12 @@ public abstract class AnimationBase : IAnimation
         _logger.LogInformation("STOP: animation {animationType} from {direction}", GetType().Name, Direction);
         Direction = Direction.NONE;
         FrameNumber = 0;
-        Display.Reset();
+        Blank();
         if (_verbose) PrintStatus();
     }
+
+    /// <summary>Switches every LED off without touching the animation state.</summary>
+    public void Blank() => Display.Reset();
 
     public void Start(Direction direction)
     {

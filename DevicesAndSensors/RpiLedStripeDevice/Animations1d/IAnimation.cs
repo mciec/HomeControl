@@ -13,6 +13,7 @@ public interface IAnimation : IDisposable
 {
     void NextFrame();
     void Stop();
+    void Blank();
     void Start(Direction direction);
     IDisplay Display { get; }
     string Name { get; }

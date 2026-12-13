@@ -34,6 +34,7 @@ internal sealed class AnimationManager
     private readonly bool _verbose = false;
     private readonly int _frameDurationMs;
     private readonly int _switchOffDelayMs;
+    private readonly TimeSpan _idleBlankInterval;
     private readonly bool _dontRunAtDaylight;
     private readonly int _leftMotionDetectorPin;
     private readonly int _rightMotionDetectorPin;
@@ -68,6 +69,7 @@ internal sealed class AnimationManager
         _frameDurationMs = animationManagerConfig.Value.FrameDurationMs;
         _switchOffDelayMs = animationManagerConfig.Value.SwitchOffDelaySec * 1000;
         _dontRunAtDaylight = animationManagerConfig.Value.DontRunAtDaylight;
+        _idleBlankInterval = TimeSpan.FromSeconds(animationManagerConfig.Value.IdleBlankIntervalSec);
         _animationFactory = animationFactory;
         _mqttClient = mqttClient;
         _topics = entranceMqttTopicsConfig.Value;
@@ -80,6 +82,8 @@ internal sealed class AnimationManager
 
         _logger.LogTrace("Started at {startTime}", now);
 
+        var animation = _animationFactory.GetRandomAnimation();
+        BlankDisplay(animation, "startup");
 
         using var motionDetectorLeft = MotionSensor.MotionSensor.CreateSensor(_leftMotionDetectorPin,
             () =>
@@ -142,8 +146,6 @@ internal sealed class AnimationManager
             _logger.LogError(ex, "{direction} motion detector disabled", MessageRight);
         }
 
-        var animation = _animationFactory.GetRandomAnimation();
-
         _motionTriggersEnabled = LoadMotionTriggersEnabled();
         _logger.LogInformation("Motion triggers: {state}", _motionTriggersEnabled ? MessageOn : MessageOff);
 
@@ -176,6 +178,7 @@ internal sealed class AnimationManager
         _mqttClient.Connect(new[] { _topics.OverrideTopic, _topics.MotionTriggersSetTopic }, ct);
 
         var nextStatePublish = DateTime.MinValue;
+        var nextIdleBlank = DateTime.MinValue;
 
         while (!ct.IsCancellationRequested)
         {
@@ -267,6 +270,30 @@ internal sealed class AnimationManager
                 AnimationStart = now;
                 PublishAnimationEvent(AnimationEventType.Started, AnimationDirection.Right, AnimationSource.Motion, animation.Name);
             }
+
+            if (State == AnimationState.Stopped)
+            {
+                // Re-send "all off" periodically so a strip left latched on a corrupted frame recovers.
+                if (_idleBlankInterval > TimeSpan.Zero && now >= nextIdleBlank)
+                {
+                    BlankDisplay(animation, "idle refresh");
+                    nextIdleBlank = now + _idleBlankInterval;
+                }
+                await Task.Delay(_frameDurationMs);
+            }
+        }
+    }
+
+    private void BlankDisplay(IAnimation animation, string reason)
+    {
+        try
+        {
+            animation.Blank();
+            _logger.LogDebug("Display blanked ({reason})", reason);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not blank the display ({reason})", reason);
         }
     }
 
